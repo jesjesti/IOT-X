@@ -31,4 +31,6 @@ class WiFiManager {
   bool connectionReady_ = false;
   bool connectionLogged_ = false;
   bool ipWarningLogged_ = false;
+  bool mdnsAttempted_ = false;
+  bool mdnsStarted_ = false;
 };

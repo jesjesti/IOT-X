@@ -31,6 +31,8 @@ const actions: Action[] = [
   { label: 'Stop blinking', path: '/blink/stop' },
   { label: 'Refresh status', path: '/status' },
 ]
+const setupDeviceAddress = '192.168.4.1'
+const deviceMdnsHostname = 'iot-x.local'
 
 async function requestDevice<T>(
   deviceAddress: string,
@@ -85,7 +87,7 @@ function errorMessage(error: unknown, fallback: string) {
 }
 
 function App() {
-  const [deviceAddress, setDeviceAddress] = useState('192.168.4.1')
+  const [deviceAddress, setDeviceAddress] = useState(setupDeviceAddress)
   const [deviceStatus, setDeviceStatus] = useState<DeviceStatus | null>(null)
   const [wifiStatus, setWifiStatus] = useState<WifiStatus | null>(null)
   const [wifiNetworks, setWifiNetworks] = useState<WifiNetwork[]>([])
@@ -121,12 +123,21 @@ function App() {
     setLoadingAction('Wi-Fi status')
     setError('')
     setWifiMessage('')
+    const statusAddress =
+      wifiStatus?.mode === 'provisioning'
+        ? setupDeviceAddress
+        : deviceAddress
+    if (wifiStatus?.mode === 'provisioning') {
+      setDeviceAddress(setupDeviceAddress)
+    }
     try {
-      const status = await requestDevice<WifiStatus>(deviceAddress, '/wifi/status')
+      const status = await requestDevice<WifiStatus>(statusAddress, '/wifi/status')
       setWifiStatus(status)
       if (status.mode === 'provisioning') {
+        const provisioningAddress = status.ip || setupDeviceAddress
+        setDeviceAddress(provisioningAddress)
         const networks = await requestDevice<WifiNetwork[]>(
-          deviceAddress,
+          provisioningAddress,
           '/wifi/networks',
         )
         setWifiNetworks(networks)
@@ -138,6 +149,36 @@ function App() {
       }
     } catch (requestError: unknown) {
       setError(errorMessage(requestError, 'Could not read the Wi-Fi status.'))
+    } finally {
+      setLoadingAction(null)
+    }
+  }
+
+  async function discoverDevice() {
+    setDeviceAddress(deviceMdnsHostname)
+    setLoadingAction('Find Arduino')
+    setError('')
+    setWifiMessage('')
+    try {
+      const status = await requestDevice<WifiStatus>(
+        deviceMdnsHostname,
+        '/wifi/status',
+      )
+      if (!status.connected) {
+        throw new Error('The Arduino was found, but is not connected to Wi-Fi yet.')
+      }
+      setWifiStatus(status)
+      setWifiNetworks([])
+      setWifiMessage(
+        `Arduino found on ${status.ssid}${status.ip ? ` at ${status.ip}` : ''}. You can now use its hostname instead of looking up an IP address.`,
+      )
+    } catch (requestError: unknown) {
+      setError(
+        errorMessage(
+          requestError,
+          `Could not find the Arduino at ${deviceMdnsHostname}. Confirm both devices are on the same Wi-Fi, then try again or enter its IP address.`,
+        ),
+      )
     } finally {
       setLoadingAction(null)
     }
@@ -172,10 +213,11 @@ function App() {
         ssid,
         ip: '',
       })
+      setDeviceAddress(deviceMdnsHostname)
       setWifiNetworks([])
       setWifiPassword('')
       setWifiMessage(
-        'Credentials saved. The device is switching to your home Wi-Fi. Connect this computer to that network and enter the Arduino’s new IP address above.',
+        `Credentials saved. Connect this computer to ${ssid}, then select Find Arduino. The app will try ${deviceMdnsHostname} automatically.`,
       )
     } catch (requestError: unknown) {
       setError(errorMessage(requestError, 'Could not save Wi-Fi credentials.'))
@@ -202,8 +244,9 @@ function App() {
         mode: 'provisioning',
         connected: false,
         ssid: 'IIOT-X-WiFi',
-        ip: '192.168.4.1',
+        ip: setupDeviceAddress,
       })
+      setDeviceAddress(setupDeviceAddress)
       setWifiNetworks([])
       setWifiMessage(
         'Credentials erased. Connect this computer to IIOT-X-WiFi, then scan for your home network.',
@@ -241,7 +284,7 @@ function App() {
             {error ? 'Connection issue' : 'Ready to connect'}
           </span>
         </div>
-        <label htmlFor="device-address">Device private IPv4 address</label>
+        <label htmlFor="device-address">Device IP address or hostname</label>
         <div className="address-field">
           <span className="address-prefix" aria-hidden="true">
             http://
@@ -251,7 +294,7 @@ function App() {
             type="text"
             inputMode="url"
             autoComplete="url"
-            placeholder="192.168.4.1"
+            placeholder="192.168.4.1 or iot-x.local"
             value={deviceAddress}
             onChange={(event) => setDeviceAddress(event.target.value)}
             onKeyDown={(event) => {
@@ -262,8 +305,20 @@ function App() {
           />
         </div>
         <p className="field-hint">
-          Use 192.168.4.1 while connected to the IIOT-X-WiFi setup network.
+          After Wi-Fi setup, connect this computer to the same home network and
+          select Find Arduino.
         </p>
+        <button
+          className="action-button status-button"
+          type="button"
+          disabled={loadingAction !== null}
+          onClick={() => void discoverDevice()}
+        >
+          {loadingAction === 'Find Arduino' ? 'Searching…' : 'Find Arduino'}
+          {loadingAction === 'Find Arduino' && (
+            <span className="button-spinner" aria-label="Loading" />
+          )}
+        </button>
       </section>
 
       <section className="panel wifi-panel" aria-labelledby="wifi-title">

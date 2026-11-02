@@ -2,11 +2,14 @@
 
 #include <Arduino.h>
 #include <EEPROM.h>
+#include <MDNS.h>
 #include <WiFiS3.h>
+#include <WiFiUdp.h>
 
 namespace {
 
 constexpr char kProvisioningSsid[] = "IIOT-X-WiFi";
+constexpr char kMdnsHostname[] = "iot-x";
 constexpr uint32_t kCredentialsMagic = 0x49584F54;
 constexpr int kMagicAddress = 0;
 constexpr int kSsidLengthAddress = sizeof(uint32_t);
@@ -15,6 +18,9 @@ constexpr int kCredentialsAddress = kPasswordLengthAddress + 1;
 constexpr int kCredentialsStorageSize = kCredentialsAddress + 32 + 63;
 constexpr unsigned long kReconnectIntervalMs = 10000;
 constexpr unsigned long kStatusCheckIntervalMs = 1000;
+
+WiFiUDP mdnsUdp;
+MDNS mdns(mdnsUdp);
 
 bool hasUsableIp(const IPAddress& address) {
   return address[0] != 0 || address[1] != 0 || address[2] != 0 ||
@@ -71,9 +77,16 @@ void WiFiManager::begin() {
 }
 
 void WiFiManager::update() {
+  if (mdnsStarted_) {
+    mdns.run();
+  }
+
   if (pendingAction_ != PendingAction::kNone) {
     const PendingAction action = pendingAction_;
     pendingAction_ = PendingAction::kNone;
+    mdnsUdp.stop();
+    mdnsAttempted_ = false;
+    mdnsStarted_ = false;
     if (action == PendingAction::kProvisioning) {
       startProvisioning();
     } else {
@@ -104,6 +117,16 @@ void WiFiManager::update() {
     if (hasUsableIp(address)) {
       connectionReady_ = true;
       ipWarningLogged_ = false;
+      if (!mdnsAttempted_) {
+        mdnsAttempted_ = true;
+        if (mdns.begin(address, kMdnsHostname)) {
+          mdnsStarted_ = true;
+          Serial.println("Arduino hostname: iot-x.local");
+        } else {
+          mdnsUdp.stop();
+          Serial.println("Could not start mDNS hostname discovery.");
+        }
+      }
       if (!connectionLogged_) {
         Serial.println("Wi-Fi connected.");
         Serial.print("Arduino IP Address: ");
@@ -114,6 +137,11 @@ void WiFiManager::update() {
     }
 
     connectionReady_ = false;
+    if (mdnsStarted_) {
+      mdnsUdp.stop();
+    }
+    mdnsAttempted_ = false;
+    mdnsStarted_ = false;
     if (connectionLogged_) {
       Serial.println("Wi-Fi connection lost its IP address.");
       connectionLogged_ = false;
@@ -126,6 +154,11 @@ void WiFiManager::update() {
   } else {
     connectionReady_ = false;
     ipWarningLogged_ = false;
+    if (mdnsStarted_) {
+      mdnsUdp.stop();
+    }
+    mdnsAttempted_ = false;
+    mdnsStarted_ = false;
     if (connectionLogged_) {
       Serial.println("Wi-Fi connection lost.");
       connectionLogged_ = false;

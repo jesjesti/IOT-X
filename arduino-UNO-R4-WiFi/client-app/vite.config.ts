@@ -13,6 +13,7 @@ const deviceRoutes = new Set([
   'DELETE /wifi/credentials',
 ])
 const maxRequestBodySize = 512
+const deviceMdnsHostname = 'iot-x.local'
 
 function isPrivateIPv4(address: string) {
   if (!isIPv4(address)) {
@@ -61,10 +62,17 @@ export default defineConfig({
             return
           }
 
-          if (!address || !isPrivateIPv4(address)) {
+          if (
+            !address ||
+            (address !== deviceMdnsHostname && !isPrivateIPv4(address))
+          ) {
             response.statusCode = 400
             response.setHeader('Content-Type', 'application/json')
-            response.end(JSON.stringify({ error: 'Enter a private IPv4 address.' }))
+            response.end(
+              JSON.stringify({
+                error: `Enter a private IPv4 address or ${deviceMdnsHostname}.`,
+              }),
+            )
             return
           }
 
@@ -107,7 +115,7 @@ export default defineConfig({
             response.setHeader('Content-Type', 'application/json')
             response.end(
               JSON.stringify({
-                error: `Could not reach the Arduino at ${address}. Check its IP and that this computer is on the same network.`,
+                error: `Could not reach the Arduino at ${address}. Check that this computer is on the same Wi-Fi, or enter the device's IP address.`,
               }),
             )
           })
